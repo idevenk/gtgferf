@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SkopjeYeah - Air Quality</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <link rel="stylesheet" href="style.css">
+    <script src="i18n.js"></script>
+</head>
+<body>
+    <header id="air-quality" class="top-bar">
+        <div class="brand">
+            <span class="brand-mark"><img src="logo.png"></span>
+            <span class="brand-text">SkopjeYEAH</span>
+        </div>
+    </header>
+
+    <div id="map"></div>
+
+    <div class="aq-details" id="aqDetails">
+        <h2 data-i18n="tapMarkerToShow">Tap a marker to show air quality</h2>
+        <p data-i18n="selectLocationView">Select a location on the map to view AQI, PM2.5, PM10 and status details.</p>
+    </div>
+
+    <div id="aqPopup" class="aq-popup hidden">
+        <div class="aq-popup-card full-width-card">
+            <div class="sheet-handle"></div>
+            <button class="close-modal" onclick="closeAqPopup()">×</button>
+            <h3 id="aqPopupTitle">Air Quality Details</h3>
+            <div class="aq-popup-summary">
+                <div class="aq-value" id="aqPopupValue">--</div>
+                <div>
+                    <p id="aqPopupStatus" class="aq-popup-status">Loading...</p>
+                    <p id="aqPopupUpdate" class="aq-popup-update"></p>
+                </div>
+            </div>
+            <div class="aq-slider-wrapper">
+                <input id="aqColorSlider" class="aq-color-slider" type="range" min="0" max="100" value="30" disabled />
+                <div class="aq-slider-labels">
+                    <span>Good</span>
+                    <span>Moderate</span>
+                    <span>Poor</span>
+                </div>
+            </div>
+            <ul id="aqPopupList" class="aq-popup-list"></ul>
+        </div>
+    </div>
+
+    <footer class="bottom-nav">
+        <a href="index.html#home" class="nav-item"><span class="nav-icon"><img src="home_ico.png" alt="Home"></span><span data-i18n="home">Home</span></a>
+        <a href="AirQuality.html" class="nav-item active"><span class="nav-icon"><img src="air_quality_ico.png" alt="Air Quality"></span><span data-i18n="airQuality">Air Quality</span></a>
+        <a href="Track.html" class="nav-item"><span class="nav-icon"><img src="track_ico.png" alt="Track"></span><span data-i18n="track">Track</span></a>
+        <a href="settings.html" class="nav-item"><span class="nav-icon"><img src="settings_ico.png" alt="Settings"></span><span data-i18n="settings">Settings</span></a>
+    </footer>
+
+
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script src="airQualityAPI.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const map = L.map('map').setView([41.9981, 21.4254], 12);
+            const detailsPanel = document.getElementById('aqDetails');
+            const bounds = '41.85,21.25,42.10,21.55';
+            const markers = {};
+
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+
+            function showLoading(message) {
+                detailsPanel.innerHTML = `
+                    <h2>${window.i18n.t('loadingNearby')}</h2>
+                    <p>${message}</p>
+                `;
+            }
+
+            function renderDetails(data) {
+                const iaqi = data.data.iaqi || {};
+                const components = [];
+                const componentNames = {pm25: 'PM2.5', pm10: 'PM10', o3: 'O₃', no2: 'NO₂', so2: 'SO₂', co: 'CO'};
+
+                Object.entries(componentNames).forEach(([key, label]) => {
+                    if (iaqi[key]) {
+                        components.push(`<li><strong>${label}:</strong> ${iaqi[key].v} ${key === 'co' ? 'mg/m³' : 'µg/m³'}</li>`);
+                    }
+                });
+
+                detailsPanel.innerHTML = `
+                    <h2>${data.data.city.name}</h2>
+                    <div class="aq-summary">
+                        <span class="aq-value">AQI: ${data.data.aqi}</span>
+                        <span>${window.aqiManager.getAqiStatus(data.data.aqi)}</span>
+                    </div>
+                    <ul>${components.join('')}</ul>
+                    <p><strong>${window.i18n.t('dominentPollutant')}:</strong> ${data.data.dominentpol || 'N/A'}</p>
+                    <p>${data.data.attributions ? window.i18n.t('source') + ': ' + data.data.attributions.map(a => a.name).join(', ') : ''}</p>
+                `;
+            }
+
+            function openAqPopup(data, title) {
+                const iaqi = data.data.iaqi || {};
+                const componentNames = {pm25: 'PM2.5', pm10: 'PM10', o3: 'O₃', no2: 'NO₂', so2: 'SO₂', co: 'CO'};
+                const listItems = Object.entries(componentNames).map(([key,label]) => {
+                    if (iaqi[key]) {
+                        return `<li><strong>${label}:</strong> ${iaqi[key].v} ${key === 'co' ? 'mg/m³' : 'µg/m³'}</li>`;
+                    }
+                    return '';
+                }).join('');
+
+                document.getElementById('aqPopupTitle').textContent = title;
+                document.getElementById('aqPopupValue').textContent = data.data.aqi || '--';
+                document.getElementById('aqPopupStatus').textContent = window.aqiManager.getAqiStatus(data.data.aqi || 0);
+                document.getElementById('aqPopupUpdate').textContent = window.i18n.t('updated') + ': ' + (data.data.time?.s || 'now');
+                document.getElementById('aqPopupList').innerHTML = listItems;
+                document.getElementById('aqPopup').classList.remove('hidden');
+            }
+
+            function closeAqPopup() {
+                document.getElementById('aqPopup').classList.add('hidden');
+            }
+
+            async function loadStationDetails(uid, title, source = 'WAQI') {
+                showLoading(`${window.i18n.t('fetchingLive')} ${title}...`);
+                try {
+                    const response = await window.aqiManager.getStationDetails(uid, source);
+                    if (response && response.status === 'ok') {
+                        openAqPopup(response, title);
+                    } else {
+                        detailsPanel.innerHTML = `<h2>${title}</h2><p>${window.i18n.t('unavailable')}</p>`;
+                        console.error('AQI feed error', response);
+                    }
+                } catch (error) {
+                    detailsPanel.innerHTML = `<h2>${title}</h2><p>${window.i18n.t('couldNotLoad')}</p>`;
+                    console.error('Fetch error', error);
+                }
+            }
+
+            async function loadStations() {
+                showLoading(window.i18n.t('loadingNearby'));
+                try {
+                    const stations = await window.aqiManager.fetchAllStations(bounds);
+                    
+                    // Clear existing markers
+                    Object.values(markers).forEach(marker => map.removeLayer(marker));
+                    markers = {};
+
+                    if (stations.length === 0) {
+                        detailsPanel.innerHTML = `<h2>${window.i18n.t('tapMarkerToShow')}</h2><p>${window.i18n.t('selectLocationView')}</p>`;
+                        return;
+                    }
+
+                    stations.forEach(station => {
+                        const color = window.aqiManager.getAqiColor(station.aqi);
+                        const circle = L.circleMarker([station.lat, station.lng], {
+                            radius: 12,
+                            fillColor: color,
+                            color: '#fff',
+                            weight: 2,
+                            fillOpacity: 0.8
+                        }).addTo(map);
+
+                        const popupText = `
+                            <strong>${station.station}</strong><br/>
+                            AQI: ${station.aqi}<br/>
+                            ${window.aqiManager.getAqiStatus(station.aqi)}<br/>
+                            Source: ${station.source}
+                        `;
+                        circle.bindPopup(popupText);
+                        
+                        circle.on('click', () => {
+                            loadStationDetails(station.uid, station.station, station.source);
+                        });
+
+                        markers[station.uid] = circle;
+                    });
+
+                    detailsPanel.innerHTML = `<h2>${window.i18n.t('tapMarkerToShow')}</h2><p>${window.i18n.t('selectLocationView')}</p>`;
+                } catch (error) {
+                    detailsPanel.innerHTML = `<h2>${window.i18n.t('unavailable')}</h2><p>${window.i18n.t('couldNotLoad')}</p>`;
+                    console.error('Station loading error', error);
+                }
+            }
+
+            // Update page text
+            function updatePageText() {
+                window.i18n.translateDocument();
+                loadStations();
+            }
+
+            // Listen for changes
+            window.addEventListener('i18nChanged', updatePageText);
+            
+            // Initial load
+            loadStations();
+        });
+    </script>
+</body>
+</html>
+                    const response = await fetch(url);
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const json = await response.json();
+                    console.log('AQICN Response:', json);
+                    
+                    if (json.status !== 'ok' || !json.data) {
+                        throw new Error(`Invalid station response: ${json.status}`);
+                    }
+
+                    detailsPanel.innerHTML = `<h2>Tap a station</h2><p>Click a map marker to view real AQI details.</p>`;
+
+                    json.data.forEach(station => {
+                        const aqi = station.aqi !== '-' ? Number(station.aqi) : null;
+                        const marker = L.circleMarker([station.lat, station.lon], {
+                            radius: 10,
+                            fillColor: aqi === null ? '#999' : aqi > 100 ? '#d95f0e' : '#2a9d8f',
+                            color: '#222',
+                            weight: 1,
+                            opacity: 1,
+                            fillOpacity: 0.9
+                        }).addTo(map);
+
+                                marker.bindPopup(`<strong>${station.station.name}</strong><br>AQI: ${station.aqi}`);
+                        marker.on('click', () => loadStationDetails(station.uid, station.station.name));
+                    });
+                } catch (error) {
+                    detailsPanel.innerHTML = `<h2>Error loading stations</h2><p>Real air quality data could not be retrieved. Check console.</p>`;
+                    console.error('AQICN error', error);
+                }
+            }
+
+            loadStations();
+
+            document.getElementById('aqPopup').addEventListener('click', (event) => {
+                if (event.target.id === 'aqPopup') {
+                    closeAqPopup();
+                }
+            });
+
+            document.querySelectorAll('.bottom-nav .nav-item').forEach(item => {
+                item.addEventListener('click', (event) => {
+                    document.querySelectorAll('.bottom-nav .nav-item').forEach(nav => nav.classList.remove('active'));
+                    event.currentTarget.classList.add('active');
+                });
+            });
+        });
+    </script>
+</body>
+</html>
